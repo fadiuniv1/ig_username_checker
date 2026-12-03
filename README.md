@@ -1,13 +1,11 @@
 # Instagram Username Checker
 
-This script checks for the shortest available Instagram username by generating all possible usernames and checking their availability.
+A small script that generates short usernames and checks whether Instagram reports them as available.
 
 ## Requirements
 
 - Python 3.x
-- `requests` library
-
-You can install the required library using pip:
+- `requests`
 
 ```sh
 pip install requests
@@ -15,21 +13,48 @@ pip install requests
 
 ## Usage
 
-Run the script with the following command:
-
 ```sh
 python ig_username_checker.py
 ```
 
+By default it checks lengths 1 to 4, at most 5000 names per length, with 5 concurrent requests and a half-second pause between lengths. Those limits exist because the full length-4 space is about 1.7 million names; searching all of it will get your IP rate-limited.
+
+```sh
+# shorter search, gentler on Instagram
+python ig_username_checker.py --max-length 3 --workers 2 --delay 1 --max-requests 500
+
+# remove the per-length cap (use with care)
+python ig_username_checker.py --max-length 4 --max-requests 0
+```
+
+| Flag | Meaning | Default |
+| --- | --- | --- |
+| `--max-length` | longest username length (1-8) | `4` |
+| `--workers` | concurrent requests (1-20) | `5` |
+| `--delay` | seconds between lengths | `0.5` |
+| `--max-requests` | request cap per length, `0` for unlimited | `5000` |
+
+A `404` response means available, any other status means taken. `403`/`429` stops the search with an error so you can retry later; network errors and timeouts are logged as unavailable. Each request has a 10-second timeout.
+
+Edit `PREFIX` and `SUFFIX` at the top of the script if you want a fixed prefix or suffix.
+
 ## Logging
 
-The script logs its progress and results using the `logging` module. You can view the logs in the console.
+Progress and results are logged to the console with the `logging` module.
 
-## Exit Codes
+## Exit codes
 
-- `0`: Success
-- `1`: No available username found
+- `0`: an available username was found
+- `1`: no available username found, or Instagram rate-limited the search
+
+## Tests
+
+```sh
+python -m pytest -q
+```
+
+The tests mock HTTP responses and make no network requests.
 
 ## License
 
-This project is licensed under the MIT License.
+MIT. See `LICENSE`.
