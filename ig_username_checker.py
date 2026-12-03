@@ -51,6 +51,9 @@ def generate_all_usernames(length):
         yield PREFIX + ''.join(username_tuple) + SUFFIX
 
 
+BATCH_SIZE = 1000
+
+
 def find_shortest_available_username(max_length=4, workers=5, delay=0.5, max_requests=5000):
     """Find the shortest available Instagram username up to max_length."""
     for length in range(1, max_length + 1):
@@ -58,21 +61,31 @@ def find_shortest_available_username(max_length=4, workers=5, delay=0.5, max_req
         candidates = generate_all_usernames(length)
         if max_requests > 0:
             candidates = islice(candidates, max_requests)
-        candidates = list(candidates)
         if delay:
             time.sleep(delay)
+        checked = 0
+        available = []
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
-                results = list(executor.map(is_username_available, candidates))
+                # Stream candidates in bounded batches. With --max-requests 0 a
+                # full length can hold billions of names, so listing them first
+                # would exhaust memory before any request is sent.
+                batch = list(islice(candidates, BATCH_SIZE))
+                while batch:
+                    checked += len(batch)
+                    results = list(executor.map(is_username_available, batch))
+                    available.extend(name for name, ok in zip(batch, results) if ok)
+                    if available:
+                        break
+                    batch = list(islice(candidates, BATCH_SIZE))
         except RateLimited as exc:
             logging.error("Instagram rate-limited the search (HTTP %s). "
                           "Try again later with fewer workers.", exc.args[0])
             return None
-        available = [name for name, ok in zip(candidates, results) if ok]
         if available:
             logging.info("Available usernames found: %s", ", ".join(available[:10]))
             return available[0]
-        if max_requests > 0 and len(candidates) >= max_requests:
+        if max_requests > 0 and checked >= max_requests:
             logging.warning("Stopped at --max-requests=%d for length %d. "
                             "Raise it or use --max-requests 0 to keep searching.",
                             max_requests, length)

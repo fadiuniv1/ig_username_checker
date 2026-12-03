@@ -55,3 +55,21 @@ def test_first_available_is_returned(monkeypatch):
     monkeypatch.setattr(checker, "is_username_available", fake)
     assert checker.find_shortest_available_username(
         max_length=2, workers=2, delay=0, max_requests=100) == "ab"
+
+
+def test_unlimited_search_streams_candidates(monkeypatch):
+    consumed = 0
+
+    def limited():
+        nonlocal consumed
+        for i in range(5000):
+            consumed += 1
+            yield f"user{i}"
+
+    monkeypatch.setattr(checker, "generate_all_usernames", lambda length: limited())
+    monkeypatch.setattr(checker, "is_username_available",
+                        lambda name: name == "user0")
+
+    assert checker.find_shortest_available_username(
+        max_length=1, workers=1, delay=0, max_requests=0) == "user0"
+    assert consumed < 5000
