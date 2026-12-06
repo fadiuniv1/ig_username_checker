@@ -33,10 +33,14 @@ python ig_username_checker.py --max-length 4 --max-requests 0
 | `--workers` | concurrent requests (1-20) | `5` |
 | `--delay` | seconds between lengths | `0.5` |
 | `--max-requests` | request cap per length, `0` for unlimited | `5000` |
+| `--prefix` | fixed prefix on every candidate | `PREFIX` in script |
+| `--suffix` | fixed suffix on every candidate | `SUFFIX` in script |
 
 A `404` response means available, any other status means taken. `403`/`429` stops the search with an error so you can retry later; network errors and timeouts are logged as unavailable. Each request has a 10-second timeout.
 
-Edit `PREFIX` and `SUFFIX` at the top of the script if you want a fixed prefix or suffix.
+Use `--prefix` / `--suffix` for a fixed prefix or suffix (or edit the
+`PREFIX` / `SUFFIX` constants at the top of the script). Combinations that
+could exceed Instagram's 30-character username limit are rejected up front.
 
 ## Logging
 

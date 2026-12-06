@@ -66,10 +66,41 @@ def test_unlimited_search_streams_candidates(monkeypatch):
             consumed += 1
             yield f"user{i}"
 
-    monkeypatch.setattr(checker, "generate_all_usernames", lambda length: limited())
+    monkeypatch.setattr(checker, "generate_all_usernames", lambda length, *a, **kw: limited())
     monkeypatch.setattr(checker, "is_username_available",
                         lambda name: name == "user0")
 
     assert checker.find_shortest_available_username(
         max_length=1, workers=1, delay=0, max_requests=0) == "user0"
     assert consumed < 5000
+
+
+def test_prefix_suffix_are_applied(monkeypatch):
+    from itertools import islice
+
+    names = list(islice(checker.generate_all_usernames(1, "pre_", "_suf"), 2))
+    assert names[0].startswith("pre_")
+    assert names[0].endswith("_suf")
+
+    def fake(username):
+        return username == "pre_a_suf"
+
+    monkeypatch.setattr(checker, "is_username_available", fake)
+    found = checker.find_shortest_available_username(
+        max_length=1, workers=1, delay=0, max_requests=100, prefix="pre_", suffix="_suf")
+    assert found == "pre_a_suf"
+
+
+def test_too_long_affixes_are_rejected():
+    with pytest.raises(ValueError, match="30-character"):
+        checker.validate_affixes("x" * 25, "y" * 10, 4)
+    with pytest.raises(ValueError, match="30-character"):
+        checker.find_shortest_available_username(
+            max_length=4, workers=1, delay=0, max_requests=1, prefix="x" * 28)
+
+
+def test_parser_prefix_suffix_defaults():
+    args = checker.build_parser().parse_args([])
+    assert args.prefix is None and args.suffix is None
+    args = checker.build_parser().parse_args(["--prefix", "ab", "--suffix", "cd"])
+    assert (args.prefix, args.suffix) == ("ab", "cd")
