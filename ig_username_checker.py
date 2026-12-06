@@ -17,6 +17,7 @@ SUFFIX = ""
 
 REQUEST_TIMEOUT = 10
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; username-checker/1.0)"}
+MAX_USERNAME_LENGTH = 30  # Instagram username limit
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -44,21 +45,42 @@ def is_username_available(username):
     return False
 
 
-def generate_all_usernames(length):
-    """Generate all possible usernames of a given length."""
+def _effective_affix(value, fallback):
+    return fallback if value is None else value
+
+
+def validate_affixes(prefix, suffix, max_length):
+    """Raise ValueError if prefix + core + suffix can exceed Instagram's limit."""
+    total = len(prefix) + len(suffix) + max_length
+    if total > MAX_USERNAME_LENGTH:
+        raise ValueError(
+            f"prefix ({len(prefix)}) + suffix ({len(suffix)}) + --max-length "
+            f"({max_length}) = {total} exceeds Instagram's "
+            f"{MAX_USERNAME_LENGTH}-character username limit"
+        )
+
+
+def generate_all_usernames(length, prefix=None, suffix=None):
+    """Generate all possible usernames of a given core length."""
+    effective_prefix = _effective_affix(prefix, PREFIX)
+    effective_suffix = _effective_affix(suffix, SUFFIX)
     characters = string.ascii_lowercase + string.digits
     for username_tuple in product(characters, repeat=length):
-        yield PREFIX + ''.join(username_tuple) + SUFFIX
+        yield effective_prefix + ''.join(username_tuple) + effective_suffix
 
 
 BATCH_SIZE = 1000
 
 
-def find_shortest_available_username(max_length=4, workers=5, delay=0.5, max_requests=5000):
+def find_shortest_available_username(max_length=4, workers=5, delay=0.5, max_requests=5000,
+                                     prefix=None, suffix=None):
     """Find the shortest available Instagram username up to max_length."""
+    effective_prefix = _effective_affix(prefix, PREFIX)
+    effective_suffix = _effective_affix(suffix, SUFFIX)
+    validate_affixes(effective_prefix, effective_suffix, max_length)
     for length in range(1, max_length + 1):
         logging.info("Checking usernames of length %d...", length)
-        candidates = generate_all_usernames(length)
+        candidates = generate_all_usernames(length, effective_prefix, effective_suffix)
         if max_requests > 0:
             candidates = islice(candidates, max_requests)
         if delay:
@@ -103,6 +125,10 @@ def build_parser():
                         help="seconds to wait between lengths (default 0.5)")
     parser.add_argument("--max-requests", type=int, default=5000,
                         help="request cap per length, 0 for unlimited (default 5000)")
+    parser.add_argument("--prefix", default=None,
+                        help="fixed prefix prepended to every candidate (default: PREFIX in the script)")
+    parser.add_argument("--suffix", default=None,
+                        help="fixed suffix appended to every candidate (default: SUFFIX in the script)")
     return parser
 
 
@@ -116,10 +142,17 @@ if __name__ == "__main__":
         sys.exit("--delay cannot be negative")
     if args.max_requests < 0:
         sys.exit("--max-requests cannot be negative")
+    try:
+        validate_affixes(_effective_affix(args.prefix, PREFIX),
+                         _effective_affix(args.suffix, SUFFIX),
+                         args.max_length)
+    except ValueError as exc:
+        sys.exit(str(exc))
 
     logging.info("Starting search for available usernames")
     available_username = find_shortest_available_username(
-        args.max_length, args.workers, args.delay, args.max_requests)
+        args.max_length, args.workers, args.delay, args.max_requests,
+        prefix=args.prefix, suffix=args.suffix)
     if available_username:
         logging.info("Available username found: %s", available_username)
     else:
