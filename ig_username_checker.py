@@ -83,7 +83,7 @@ def find_shortest_available_username(max_length=4, workers=5, delay=0.5, max_req
         candidates = generate_all_usernames(length, effective_prefix, effective_suffix)
         if max_requests > 0:
             candidates = islice(candidates, max_requests)
-        if delay:
+        if delay and length > 1:
             time.sleep(delay)
         checked = 0
         available = []

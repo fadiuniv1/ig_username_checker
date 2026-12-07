@@ -104,3 +104,12 @@ def test_parser_prefix_suffix_defaults():
     assert args.prefix is None and args.suffix is None
     args = checker.build_parser().parse_args(["--prefix", "ab", "--suffix", "cd"])
     assert (args.prefix, args.suffix) == ("ab", "cd")
+
+
+def test_delay_only_between_lengths(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(checker.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(checker, "is_username_available", lambda name: False)
+    assert checker.find_shortest_available_username(
+        max_length=3, workers=1, delay=0.5, max_requests=1) is None
+    assert sleeps == [0.5, 0.5]
