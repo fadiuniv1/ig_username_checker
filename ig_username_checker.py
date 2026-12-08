@@ -1,6 +1,7 @@
 import argparse
 import concurrent.futures
 import logging
+import os
 import string
 import sys
 import time
@@ -10,6 +11,11 @@ import requests
 
 # Instagram profile URL template
 INSTAGRAM_URL = "https://www.instagram.com/{}/"
+INSTAGRAM_URL_ENV = "IG_USERNAME_CHECKER_BASE_URL"
+
+
+def _url_template() -> str:
+    return os.environ.get(INSTAGRAM_URL_ENV) or INSTAGRAM_URL
 
 # Customize with a prefix/suffix (set to "" if not needed)
 PREFIX = ""
@@ -28,7 +34,7 @@ class RateLimited(Exception):
 
 def is_username_available(username):
     """Check if an Instagram username is available."""
-    url = INSTAGRAM_URL.format(username)
+    url = _url_template().format(username)
     try:
         response = requests.get(url, allow_redirects=False,
                                 timeout=REQUEST_TIMEOUT, headers=HEADERS)
