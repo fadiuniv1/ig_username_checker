@@ -113,3 +113,79 @@ def test_delay_only_between_lengths(monkeypatch):
     assert checker.find_shortest_available_username(
         max_length=3, workers=1, delay=0.5, max_requests=1) is None
     assert sleeps == [0.5, 0.5]
+
+
+def _fake_instagram(monkeypatch, respond):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            calls.append(self.path)
+            username = self.path.strip("/").split("?")[0]
+            status = respond(username)
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("IG_USERNAME_CHECKER_BASE_URL", f"http://127.0.0.1:{port}/{{}}/")
+    return server, calls
+
+
+def test_fake_server_available_name(monkeypatch):
+    server, calls = _fake_instagram(monkeypatch, lambda name: 404 if name == "a" else 200)
+    try:
+        found = checker.find_shortest_available_username(max_length=1, workers=1, delay=0, max_requests=100)
+    finally:
+        server.shutdown()
+    assert found == "a"
+    assert calls  # real requests were made
+
+
+def test_fake_server_all_taken(monkeypatch):
+    server, _calls = _fake_instagram(monkeypatch, lambda name: 200)
+    try:
+        assert checker.find_shortest_available_username(max_length=1, workers=1, delay=0, max_requests=100) is None
+    finally:
+        server.shutdown()
+
+
+def test_cli_subprocess_against_fake_server(monkeypatch):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parent.parent / "ig_username_checker.py"
+    server, _calls = _fake_instagram(monkeypatch, lambda name: 404 if name == "a" else 200)
+    try:
+        env = dict(os.environ)
+        port = server.server_address[1]
+        env["IG_USERNAME_CHECKER_BASE_URL"] = f"http://127.0.0.1:{port}/{{}}/"
+        proc = subprocess.run(
+            [sys.executable, str(script), "--max-length", "1", "--workers", "1",
+             "--delay", "0", "--max-requests", "100"],
+            capture_output=True, text=True, timeout=60, env=env, check=False,
+        )
+    finally:
+        server.shutdown()
+    assert proc.returncode == 0, proc.stderr
+    assert "Available username found: a" in proc.stderr
+
+
+def test_fake_server_rate_limit_stops(monkeypatch):
+    server, calls = _fake_instagram(monkeypatch, lambda name: 429)
+    try:
+        assert checker.find_shortest_available_username(max_length=1, workers=1, delay=0, max_requests=100) is None
+    finally:
+        server.shutdown()
+    assert len(calls) < 36  # stopped early, did not exhaust the length
